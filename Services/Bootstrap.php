@@ -21,7 +21,13 @@ use SeQura\Core\BusinessLogic\DataAccess\TransactionLog\Entities\TransactionLog;
 use SeQura\Core\BusinessLogic\Domain\Integration\Banner\BannerServiceInterface;
 use SeQura\Core\BusinessLogic\Domain\Integration\Category\CategoryServiceInterface;
 use SeQura\Core\BusinessLogic\Domain\Integration\Disconnect\DisconnectServiceInterface;
+use SeQura\Core\BusinessLogic\Domain\Integration\ExpressCheckout\ExpressCheckoutCartProviderInterface;
+use SeQura\Core\BusinessLogic\Domain\Integration\ExpressCheckout\ExpressCheckoutCartUpdaterInterface;
+use SeQura\Core\BusinessLogic\Domain\Integration\ExpressCheckout\ExpressCheckoutFlowTokenStorageInterface;
 use SeQura\Core\BusinessLogic\Domain\Integration\ExpressCheckout\ExpressCheckoutIntegrationInterface;
+use SeQura\Core\BusinessLogic\Domain\Integration\ExpressCheckout\ExpressCheckoutPeerAddressProviderInterface;
+use SeQura\Core\BusinessLogic\Domain\Integration\ExpressCheckout\ExpressCheckoutRateLimitCacheInterface;
+use SeQura\Core\BusinessLogic\Domain\Integration\ExpressCheckout\ExpressCheckoutSessionIdProviderInterface;
 use SeQura\Core\BusinessLogic\Domain\Integration\Log\LogServiceInterface;
 use SeQura\Core\BusinessLogic\Domain\Integration\Order\MerchantDataProviderInterface;
 use SeQura\Core\BusinessLogic\Domain\Integration\Order\OrderCreationInterface;
@@ -34,6 +40,9 @@ use SeQura\Core\BusinessLogic\Domain\Integration\ShopOrderStatuses\ShopOrderStat
 use SeQura\Core\BusinessLogic\Domain\Integration\Store\StoreServiceInterface;
 use SeQura\Core\BusinessLogic\Domain\Integration\StoreInfo\StoreInfoServiceInterface;
 use SeQura\Core\BusinessLogic\Domain\Integration\StoreIntegration\StoreIntegrationServiceInterface;
+use SeQura\Core\BusinessLogic\Domain\Integration\TaskExecution\TaskMetadataProviderInterface;
+use SeQura\Core\BusinessLogic\Domain\Integration\TaskExecution\RecurringWorkLockInterface;
+use SeQura\Core\BusinessLogic\Domain\Integration\TaskExecution\TaskExecutorInterface;
 use SeQura\Core\BusinessLogic\Domain\Integration\Version\VersionServiceInterface;
 use SeQura\Core\BusinessLogic\Domain\Order\Models\SeQuraOrder;
 use SeQura\Core\BusinessLogic\Domain\Order\RepositoryContracts\SeQuraOrderRepositoryInterface;
@@ -41,6 +50,7 @@ use SeQura\Core\BusinessLogic\Domain\Order\Service\OrderService;
 use SeQura\Core\BusinessLogic\Domain\OrderStatusSettings\RepositoryContracts\OrderStatusSettingsRepositoryInterface;
 use SeQura\Core\BusinessLogic\Domain\SendReport\RepositoryContracts\SendReportRepositoryInterface;
 use SeQura\Core\BusinessLogic\Domain\StatisticalData\RepositoryContracts\StatisticalDataRepositoryInterface;
+use SeQura\Core\BusinessLogic\Domain\TaskExecution\Services\DefaultTaskMetadataProvider;
 use SeQura\Core\BusinessLogic\Utility\EncryptorInterface;
 use SeQura\Core\BusinessLogic\Webhook\Services\ShopOrderService;
 use SeQura\Core\Infrastructure\Configuration\ConfigEntity;
@@ -52,6 +62,8 @@ use SeQura\Core\Infrastructure\ORM\RepositoryRegistry;
 use SeQura\Core\Infrastructure\Serializer\Concrete\JsonSerializer;
 use SeQura\Core\Infrastructure\Serializer\Serializer;
 use SeQura\Core\Infrastructure\ServiceRegister;
+use SeQura\Core\Infrastructure\TaskExecution\Interfaces\AsyncProcessService;
+use SeQura\Core\Infrastructure\TaskExecution\Interfaces\TaskRunnerWakeup;
 use SeQura\Core\Infrastructure\TaskExecution\Process;
 use SeQura\Core\Infrastructure\TaskExecution\QueueItem;
 use SeQura\Core\Infrastructure\TaskExecution\TaskEvents\TickEvent;
@@ -64,6 +76,12 @@ use Sequra\Core\Services\BusinessLogic\BannerService;
 use Sequra\Core\Services\BusinessLogic\CategoryService;
 use Sequra\Core\Services\BusinessLogic\ConfigurationService;
 use Sequra\Core\Services\BusinessLogic\DisconnectService;
+use Sequra\Core\Services\BusinessLogic\ExpressCheckout\CartProvider as ExpressCheckoutCartProvider;
+use Sequra\Core\Services\BusinessLogic\ExpressCheckout\CartUpdater as ExpressCheckoutCartUpdater;
+use Sequra\Core\Services\BusinessLogic\ExpressCheckout\FlowTokenStorage as ExpressCheckoutFlowTokenStorage;
+use Sequra\Core\Services\BusinessLogic\ExpressCheckout\PeerAddressProvider as ExpressCheckoutPeerAddressProvider;
+use Sequra\Core\Services\BusinessLogic\ExpressCheckout\RateLimitCache as ExpressCheckoutRateLimitCache;
+use Sequra\Core\Services\BusinessLogic\ExpressCheckout\SessionIdProvider as ExpressCheckoutSessionIdProvider;
 use Sequra\Core\Services\BusinessLogic\ExpressCheckoutIntegrationService;
 use Sequra\Core\Services\BusinessLogic\LogService;
 use Sequra\Core\Services\BusinessLogic\Order\MerchantDataProvider;
@@ -82,6 +100,11 @@ use Sequra\Core\Services\BusinessLogic\StatisticalDataService;
 use Sequra\Core\Services\BusinessLogic\StoreInfoService;
 use Sequra\Core\Services\BusinessLogic\StoreIntegrationService;
 use Sequra\Core\Services\BusinessLogic\StoreService;
+use Sequra\Core\Services\BusinessLogic\TaskExecution\TaskMetadataProvider;
+use Sequra\Core\Services\BusinessLogic\TaskExecution\RecurringWorkLock;
+use Sequra\Core\Services\BusinessLogic\TaskExecution\JobExecutor;
+use Sequra\Core\Services\BusinessLogic\TaskExecution\NoOpAsyncProcessService;
+use Sequra\Core\Services\BusinessLogic\TaskExecution\NoOpTaskRunnerWakeup;
 use Sequra\Core\Services\BusinessLogic\Utility\Encryptor;
 use Sequra\Core\Services\BusinessLogic\VersionService;
 use Sequra\Core\Services\BusinessLogic\Webhook\Repositories\OrderStatusMappingRepositoryOverride;
@@ -184,6 +207,38 @@ class Bootstrap extends BootstrapComponent
      * @var StoreInfoService
      */
     private StoreInfoService $storeInfoService;
+    /**
+     * @var ExpressCheckoutCartProvider
+     */
+    private ExpressCheckoutCartProvider $expressCheckoutCartProvider;
+    /**
+     * @var ExpressCheckoutFlowTokenStorage
+     */
+    private ExpressCheckoutFlowTokenStorage $expressCheckoutFlowTokenStorage;
+    /**
+     * @var ExpressCheckoutCartUpdater
+     */
+    private ExpressCheckoutCartUpdater $expressCheckoutCartUpdater;
+    /**
+     * @var ExpressCheckoutRateLimitCache
+     */
+    private ExpressCheckoutRateLimitCache $expressCheckoutRateLimitCache;
+    /**
+     * @var ExpressCheckoutPeerAddressProvider
+     */
+    private ExpressCheckoutPeerAddressProvider $expressCheckoutPeerAddressProvider;
+    /**
+     * @var ExpressCheckoutSessionIdProvider
+     */
+    private ExpressCheckoutSessionIdProvider $expressCheckoutSessionIdProvider;
+    /**
+     * @var RecurringWorkLock
+     */
+    private RecurringWorkLock $recurringWorkLock;
+    /**
+     * @var JobExecutor
+     */
+    private JobExecutor $jobExecutor;
 
     /**
      *  Constructor for Bootstrap
@@ -210,6 +265,14 @@ class Bootstrap extends BootstrapComponent
      * @param OrderCreationFactory $orderCreationFactory
      * @param TrackingSynchronizerFactory $trackingSynchronizerFactory
      * @param OrderCleanupScheduler $orderCleanupScheduler
+     * @param ExpressCheckoutCartProvider $expressCheckoutCartProvider
+     * @param ExpressCheckoutFlowTokenStorage $expressCheckoutFlowTokenStorage
+     * @param ExpressCheckoutCartUpdater $expressCheckoutCartUpdater
+     * @param ExpressCheckoutRateLimitCache $expressCheckoutRateLimitCache
+     * @param ExpressCheckoutPeerAddressProvider $expressCheckoutPeerAddressProvider
+     * @param ExpressCheckoutSessionIdProvider $expressCheckoutSessionIdProvider
+     * @param RecurringWorkLock $recurringWorkLock
+     * @param JobExecutor $jobExecutor
      */
     public function __construct(
         DefaultLoggerAdapter $defaultLoggerAdapter,
@@ -233,7 +296,15 @@ class Bootstrap extends BootstrapComponent
         StoreInfoService $storeInfoService,
         OrderCreationFactory $orderCreationFactory,
         TrackingSynchronizerFactory $trackingSynchronizerFactory,
-        OrderCleanupScheduler $orderCleanupScheduler
+        OrderCleanupScheduler $orderCleanupScheduler,
+        ExpressCheckoutCartProvider $expressCheckoutCartProvider,
+        ExpressCheckoutFlowTokenStorage $expressCheckoutFlowTokenStorage,
+        ExpressCheckoutCartUpdater $expressCheckoutCartUpdater,
+        ExpressCheckoutRateLimitCache $expressCheckoutRateLimitCache,
+        ExpressCheckoutPeerAddressProvider $expressCheckoutPeerAddressProvider,
+        ExpressCheckoutSessionIdProvider $expressCheckoutSessionIdProvider,
+        RecurringWorkLock $recurringWorkLock,
+        JobExecutor $jobExecutor
     ) {
         $this->defaultLoggerAdapter = $defaultLoggerAdapter;
         $this->shopLoggerAdapter = $shopLoggerAdapter;
@@ -257,6 +328,14 @@ class Bootstrap extends BootstrapComponent
         $this->orderCreationFactory = $orderCreationFactory;
         $this->trackingSynchronizerFactory = $trackingSynchronizerFactory;
         $this->orderCleanupScheduler = $orderCleanupScheduler;
+        $this->expressCheckoutCartProvider = $expressCheckoutCartProvider;
+        $this->expressCheckoutFlowTokenStorage = $expressCheckoutFlowTokenStorage;
+        $this->expressCheckoutCartUpdater = $expressCheckoutCartUpdater;
+        $this->expressCheckoutRateLimitCache = $expressCheckoutRateLimitCache;
+        $this->expressCheckoutPeerAddressProvider = $expressCheckoutPeerAddressProvider;
+        $this->expressCheckoutSessionIdProvider = $expressCheckoutSessionIdProvider;
+        $this->recurringWorkLock = $recurringWorkLock;
+        $this->jobExecutor = $jobExecutor;
 
         static::$instance = $this;
     }
@@ -279,6 +358,27 @@ class Bootstrap extends BootstrapComponent
         parent::initServices();
 
         $instance = static::$instance;
+
+        ServiceRegister::registerService(
+            TaskRunnerWakeup::CLASS_NAME,
+            static function () {
+                return new NoOpTaskRunnerWakeup();
+            }
+        );
+
+        ServiceRegister::registerService(
+            AsyncProcessService::CLASS_NAME,
+            static function () {
+                return new NoOpAsyncProcessService();
+            }
+        );
+
+        ServiceRegister::registerService(
+            RecurringWorkLockInterface::class,
+            static function () {
+                return static::$instance->recurringWorkLock;
+            }
+        );
 
         ServiceRegister::registerService(
             Configuration::class,
@@ -354,9 +454,58 @@ class Bootstrap extends BootstrapComponent
         );
 
         ServiceRegister::registerService(
+            ExpressCheckoutCartProviderInterface::class,
+            static function () {
+                return static::$instance->expressCheckoutCartProvider;
+            }
+        );
+
+        ServiceRegister::registerService(
+            ExpressCheckoutFlowTokenStorageInterface::class,
+            static function () {
+                return static::$instance->expressCheckoutFlowTokenStorage;
+            }
+        );
+
+        ServiceRegister::registerService(
+            ExpressCheckoutCartUpdaterInterface::class,
+            static function () {
+                return static::$instance->expressCheckoutCartUpdater;
+            }
+        );
+
+        ServiceRegister::registerService(
+            ExpressCheckoutRateLimitCacheInterface::class,
+            static function () {
+                return static::$instance->expressCheckoutRateLimitCache;
+            }
+        );
+
+        ServiceRegister::registerService(
+            ExpressCheckoutPeerAddressProviderInterface::class,
+            static function () {
+                return static::$instance->expressCheckoutPeerAddressProvider;
+            }
+        );
+
+        ServiceRegister::registerService(
+            ExpressCheckoutSessionIdProviderInterface::class,
+            static function () {
+                return static::$instance->expressCheckoutSessionIdProvider;
+            }
+        );
+
+        ServiceRegister::registerService(
             LogServiceInterface::class,
             static function () {
                 return static::$instance->logService;
+            }
+        );
+
+        ServiceRegister::registerService(
+            TaskExecutorInterface::class,
+            static function () {
+                return static::$instance->jobExecutor;
             }
         );
 
@@ -420,6 +569,13 @@ class Bootstrap extends BootstrapComponent
             TrackingSynchronizer::class,
             static function () {
                 return static::$instance->trackingSynchronizerFactory->create();
+            }
+        );
+
+        ServiceRegister::registerService(
+            TaskMetadataProviderInterface::class,
+            static function () {
+                return new TaskMetadataProvider(new DefaultTaskMetadataProvider());
             }
         );
 

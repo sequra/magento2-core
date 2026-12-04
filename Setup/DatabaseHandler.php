@@ -9,6 +9,7 @@ class DatabaseHandler
     public const SEQURA_ENTITY_TABLE = 'sequra_entity';
     public const SEQURA_QUEUE_TABLE = 'sequra_queue';
     public const SEQURA_ORDER_TABLE = 'sequra_order';
+    public const SEQURA_JOB_TABLE = 'sequra_job';
 
     /**
      * @var \Magento\Framework\Setup\SetupInterface

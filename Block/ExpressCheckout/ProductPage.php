@@ -156,7 +156,7 @@ class ProductPage extends Template
     }
 
     /**
-     * The storefront solicit URL the CDN-library button fetches (GET, raw HTML response).
+     * Returns the product page URL the Express Checkout button fetches.
      *
      * @return string
      */

@@ -1,19 +1,3 @@
-/**
- * SeQura Express Checkout — cart page / mini-cart mount initializer.
- *
- * The button itself is rendered by the shared CDN library into the
- * `.sequra-express-checkout-button` mount element; the library owns the click and fetches the
- * element's data-url (the cart solicit endpoint). This initializer registers the shared
- * solicit-error gate (422 → inline message) and asks the library to mount buttons injected after
- * its boot scan — the mini-cart markup arrives via the `cart` customer-data section and re-renders
- * on every section refresh, re-running this initializer through its data-mage-init attribute.
- *
- * The mini-cart markup is part of the cached `cart` section, so it can be stale after the merchant
- * disables Express Checkout in the portal (the section is only re-fetched on a cart change or
- * login). For the mini-cart we therefore re-check availability live against a non-cached endpoint
- * and tear the button down when it is no longer available. The cart page is server-rendered fresh
- * on every load and needs no re-check.
- */
 define(
     [
         'jquery',
@@ -66,7 +50,6 @@ define(
             const $wrapper = $(element),
                 availabilityUrl = $wrapper.data('availabilityUrl');
 
-            libraryButton.attachErrorHandler();
             libraryButton.refreshButtons();
 
             if (availabilityUrl && $wrapper.hasClass('sequra-express-checkout--minicart')) {

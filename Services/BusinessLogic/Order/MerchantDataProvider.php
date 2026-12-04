@@ -5,7 +5,7 @@ namespace Sequra\Core\Services\BusinessLogic\Order;
 use Magento\Framework\UrlInterface;
 use SeQura\Core\BusinessLogic\Domain\Integration\Order\MerchantDataProviderInterface;
 use SeQura\Core\BusinessLogic\Domain\Order\Models\OrderRequest\Options;
-use Sequra\Core\Model\ExpressCheckout\ExpressCheckoutFlow;
+use Sequra\Core\Model\Comeback\ReturnToken;
 
 class MerchantDataProvider implements MerchantDataProviderInterface
 {
@@ -13,19 +13,20 @@ class MerchantDataProvider implements MerchantDataProviderInterface
      * @var UrlInterface
      */
     private UrlInterface $urlBuilder;
+
     /**
-     * @var ExpressCheckoutFlow
+     * @var ReturnToken
      */
-    private ExpressCheckoutFlow $expressFlow;
+    private ReturnToken $returnToken;
 
     /**
      * @param UrlInterface $urlBuilder
-     * @param ExpressCheckoutFlow $expressFlow
+     * @param ReturnToken $returnToken
      */
-    public function __construct(UrlInterface $urlBuilder, ExpressCheckoutFlow $expressFlow)
+    public function __construct(UrlInterface $urlBuilder, ReturnToken $returnToken)
     {
         $this->urlBuilder = $urlBuilder;
-        $this->expressFlow = $expressFlow;
+        $this->returnToken = $returnToken;
     }
 
     /**
@@ -77,7 +78,10 @@ class MerchantDataProvider implements MerchantDataProviderInterface
      */
     public function getReturnUrlForCartId(string $cartId): ?string
     {
-        return $this->urlBuilder->getUrl('sequra/comeback', ['cartId' => $cartId]);
+        return $this->urlBuilder->getUrl('sequra/comeback', [
+            ReturnToken::PARAM_CART_ID => $cartId,
+            ReturnToken::PARAM_TOKEN => $this->returnToken->forCartId($cartId),
+        ]);
     }
 
     /**
@@ -113,22 +117,15 @@ class MerchantDataProvider implements MerchantDataProviderInterface
     /**
      * Returns options
      *
-     * Declares `addresses_may_be_missing`, but only for Express Checkout: it solicits before the
-     * shopper has an address (that is what the express screen collects), so that flow cannot
-     * promise both addresses on its create-order request.
-     *
-     * Regular checkout deliberately keeps sending nothing. This hook is shared by every flow and
-     * has no way of its own to tell them apart ({@see ExpressCheckoutFlow} is what supplies that),
-     * and declaring the flag unconditionally would drop SeQura's server-side refusal of a regular
-     * checkout order whose address block arrived broken or empty — a third-party address plugin
-     * misbehaving, a mis-mapped B2B address. That refusal is how such a bug surfaces at checkout
-     * instead of becoming an order nobody can ship.
+     * None, for every flow: integration-core declares `addresses_may_be_missing` on the Express
+     * Checkout create-order request itself, and regular checkout keeps SeQura's server-side refusal
+     * of an order whose address block arrived broken or empty.
      *
      * @return Options|null
      */
     public function getOptions(): ?Options
     {
-        return $this->expressFlow->isSoliciting() ? new Options(null, null, true) : null;
+        return null;
     }
 
     /**

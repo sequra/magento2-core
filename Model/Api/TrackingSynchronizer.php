@@ -3,6 +3,7 @@
 namespace Sequra\Core\Model\Api;
 
 use Magento\Framework\Api\SearchCriteriaBuilder;
+use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Framework\Model\AbstractModel;
 use Magento\Sales\Api\Data\OrderPaymentInterface;
@@ -10,10 +11,14 @@ use Magento\Sales\Api\OrderPaymentRepositoryInterface;
 use Magento\Sales\Api\OrderRepositoryInterface;
 use Magento\Sales\Model\Order;
 use SeQura\Core\BusinessLogic\AdminAPI\OrderManagement\Requests\OrderUpdateRequest;
+use SeQura\Core\BusinessLogic\Domain\Multistore\StoreContext;
+use SeQura\Core\BusinessLogic\Domain\Order\Exceptions\OrderNotFoundException;
 use SeQura\Core\BusinessLogic\Domain\Order\RepositoryContracts\SeQuraOrderRepositoryInterface;
+use SeQura\Core\BusinessLogic\TransactionLog\Models\TransactionData;
+use SeQura\Core\BusinessLogic\TransactionLog\Services\TransactionLogRecorder;
 use SeQura\Core\Infrastructure\Logger\Logger;
 use SeQura\Core\Infrastructure\ServiceRegister;
-use SeQura\Core\Infrastructure\TaskExecution\QueueService;
+use SeQura\Core\Infrastructure\Utility\TimeProvider;
 use Sequra\Core\Model\Api\Builders\TrackingBuilder;
 use Sequra\Core\Model\Api\Exception\OrderUpdateFailedException;
 use Sequra\Core\Model\Api\Tasks\TrackingSynchronizationTask;
@@ -21,10 +26,7 @@ use Sequra\Core\Model\Ui\ConfigProvider;
 use Throwable;
 
 /**
- * Sends the tracking records of a seQura order's shipments to seQura.
- *
- * The update goes through the integration-core task queue, one queue per order, so saving a shipment never waits
- * for seQura, a failed update is retried, and the updates of one order are sent in the order they were made.
+ * Sends the tracking records of a seQura order's shipments to seQura through an order job in the order's own queue.
  */
 class TrackingSynchronizer
 {
@@ -59,6 +61,11 @@ class TrackingSynchronizer
     private $searchCriteriaBuilder;
 
     /**
+     * @var ResourceConnection
+     */
+    private $resourceConnection;
+
+    /**
      * Orders whose synchronization waits for the transaction to commit.
      *
      * @var array<int, true>
@@ -71,19 +78,22 @@ class TrackingSynchronizer
      * @param OrderRepositoryInterface $orderRepository
      * @param OrderPaymentRepositoryInterface $paymentRepository
      * @param SearchCriteriaBuilder $searchCriteriaBuilder
+     * @param ResourceConnection $resourceConnection
      */
     public function __construct(
         TrackingBuilder $trackingBuilder,
         OrderUpdater $orderUpdater,
         OrderRepositoryInterface $orderRepository,
         OrderPaymentRepositoryInterface $paymentRepository,
-        SearchCriteriaBuilder $searchCriteriaBuilder
+        SearchCriteriaBuilder $searchCriteriaBuilder,
+        ResourceConnection $resourceConnection
     ) {
         $this->trackingBuilder = $trackingBuilder;
         $this->orderUpdater = $orderUpdater;
         $this->orderRepository = $orderRepository;
         $this->paymentRepository = $paymentRepository;
         $this->searchCriteriaBuilder = $searchCriteriaBuilder;
+        $this->resourceConnection = $resourceConnection;
     }
 
     /**
@@ -113,10 +123,7 @@ class TrackingSynchronizer
     }
 
     /**
-     * Queues the synchronization of the order, or nothing when the order was not paid with seQura.
-     *
-     * The payment is checked before anything else, so shipments and tracking records of other orders cost one
-     * query. A failure is logged and never stops the shipment from saving.
+     * Schedules the order job in the order's store, or nothing when the order is not a seQura order.
      *
      * @param int $orderId
      *
@@ -129,10 +136,20 @@ class TrackingSynchronizer
                 return;
             }
 
-            $this->getQueueService()->enqueue(
-                self::QUEUE_NAME_PREFIX . $orderId,
-                new TrackingSynchronizationTask($orderId)
-            );
+            $order = $this->findOrder($orderId);
+            if ($order === null) {
+                return;
+            }
+
+            StoreContext::doWithStore((string)$order->getStoreId(), function () use ($order, $orderId): void {
+                if (!$this->isKnownToSeQura($order)) {
+                    return;
+                }
+
+                $this->schedule(new TrackingSynchronizationTask($orderId, $this->transactionData($order)));
+            });
+        } catch (OrderNotFoundException $e) {
+            return;
         } catch (Throwable $e) {
             Logger::logError(
                 'Queueing the order synchronization for shipment tracking failed. ' . $e->getMessage(),
@@ -171,6 +188,32 @@ class TrackingSynchronizer
                 $this->trackingBuilder->build($order)
             )
         );
+    }
+
+    /**
+     * Schedules the job in one database transaction, so a failure leaves neither a row nor a job behind.
+     *
+     * @param TrackingSynchronizationTask $task
+     *
+     * @return void
+     *
+     * @throws Throwable
+     */
+    private function schedule(TrackingSynchronizationTask $task): void
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $connection->beginTransaction();
+
+        try {
+            $this->getRecorder()->schedule($task);
+            $connection->commit();
+        } catch (Throwable $e) {
+            try {
+                $connection->rollBack();
+            } finally {
+                throw $e;
+            }
+        }
     }
 
     /**
@@ -229,15 +272,36 @@ class TrackingSynchronizer
     }
 
     /**
-     * Returns the integration-core queue service.
+     * Returns the transaction data of the order's tracking synchronization row.
      *
-     * @return QueueService
+     * @param Order $order
+     *
+     * @return TransactionData
      */
-    private function getQueueService(): QueueService
+    private function transactionData(Order $order): TransactionData
     {
-        /** @var QueueService $queueService */
-        $queueService = ServiceRegister::getService(QueueService::CLASS_NAME);
+        /** @var TimeProvider $timeProvider */
+        $timeProvider = ServiceRegister::getService(TimeProvider::CLASS_NAME);
 
-        return $queueService;
+        return new TransactionData(
+            (string)$order->getIncrementId(),
+            TrackingSynchronizationTask::EVENT_CODE,
+            $timeProvider->getCurrentLocalTime()->getTimestamp(),
+            '',
+            false
+        );
+    }
+
+    /**
+     * Returns the integration-core transaction log recorder.
+     *
+     * @return TransactionLogRecorder
+     */
+    private function getRecorder(): TransactionLogRecorder
+    {
+        /** @var TransactionLogRecorder $recorder */
+        $recorder = ServiceRegister::getService(TransactionLogRecorder::class);
+
+        return $recorder;
     }
 }

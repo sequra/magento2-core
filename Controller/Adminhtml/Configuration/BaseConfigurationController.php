@@ -14,6 +14,8 @@ use SeQura\Core\BusinessLogic\AdminAPI\Response\Response;
 
 class BaseConfigurationController extends Action
 {
+    public const ADMIN_RESOURCE = 'Sequra_Core::sequra';
+
     /**
      * Actions that are being handled by controllers.
      *

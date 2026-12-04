@@ -12,6 +12,8 @@ use Sequra\Core\Services\BusinessLogic\Utility\SeQuraTranslationProvider;
 
 class Fieldset extends MagentoFieldset
 {
+    private const CONFIGURATION_RESOURCE = 'Sequra_Core::sequra';
+
     /**
      * @var SeQuraTranslationProvider
      */
@@ -81,6 +83,10 @@ class Fieldset extends MagentoFieldset
      */
     public function getConfigButtonElementHtml()
     {
+        if (!$this->_authorization->isAllowed(self::CONFIGURATION_RESOURCE)) {
+            return '';
+        }
+
         /** @var Button $buttonBlock */
         $buttonBlock = $this->getLayout()->createBlock(Button::class);
 

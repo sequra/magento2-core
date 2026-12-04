@@ -13,8 +13,8 @@ use Sequra\Core\Model\ExpressCheckout\TemporaryCartBuilder;
  *
  * Express Checkout solicit endpoint for the product detail page. Builds a detached temporary
  * quote from the posted add-to-cart form, then delegates to the shared solicit flow which
- * resolves shipping and solicits the identification form. The temporary cart ID is never
- * exposed to the client.
+ * resolves shipping and solicits the Cart Summary through integration-core. The temporary cart ID
+ * is never exposed to the client.
  */
 class ProductSolicitService implements ProductSolicitInterface
 {
@@ -52,16 +52,13 @@ class ProductSolicitService implements ProductSolicitInterface
     }
 
     /**
-     * Solicits the Express Checkout order for the viewed product and returns the form HTML.
+     * @inheritDoc
      *
-     * @param mixed[] $payload Add-to-cart form data (product, qty, options).
-     *
-     * @return string
-     *
-     * @throws WebapiException On invalid request (400) or not eligible (422).
+     * @throws WebapiException On invalid request (400), not eligible (422), throttled (429) or
+     *                         SeQura could not answer (500).
      * @throws LocalizedException If the order cannot be solicited.
      */
-    public function solicit(array $payload): string
+    public function solicit(array $payload): array
     {
         $this->solicitService->assertPaymentMethodActive();
 

@@ -1,24 +1,3 @@
-/**
- * SeQura Express Checkout — product detail page controller.
- *
- * The button itself is rendered by the shared CDN library (sequra-checkout.min.js): it mounts an
- * iframe into the `.sequra-express-checkout-button` element and owns the click — on click it
- * fetches the element's `data-url` (GET, raw HTML) and opens the identification form. This
- * controller therefore never binds a click on the button; it keeps the mount element in sync:
- *
- *  - readiness gating: the wrapper is CSS-disabled (pointer-events) until the required options
- *    for the product type are selected, so the click can't reach the library iframe early;
- *  - `data-url` is rewritten with the serialized add-to-cart form on every change (the library
- *    reads it at click time, no refresh call needed);
- *  - `data-amount` follows the priceBox final price (informational; the solicit amount is
- *    computed server-side).
- *
- * No Magento login is required: the click always goes through to the library and the solicit
- * endpoint builds a temporary quote for whoever is browsing, guest or customer. Client-side login
- * state (window.isCustomerLoggedIn, the customer-data section) is deliberately not consulted at
- * all — both are stale or absent on full-page-cached pages. 422 (not eligible) renders the inline
- * message via the shared library-button error handler.
- */
 define(
     [
         'jquery',
@@ -123,11 +102,6 @@ define(
                 syncUrl();
                 syncAmount();
             }
-
-            // The click happens inside the library's iframe and cannot be intercepted, so the
-            // solicit response is the gate: the shared error handler shows the inline message
-            // on 422.
-            libraryButton.attachErrorHandler();
 
             $form.on('change', refresh);
             $form.on('input', '[name="qty"]', refresh);

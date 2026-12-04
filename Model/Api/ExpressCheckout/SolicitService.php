@@ -73,17 +73,14 @@ class SolicitService implements SolicitInterface
     }
 
     /**
-     * Solicits the Express Checkout order for the shopper's cart and returns the form HTML.
+     * @inheritDoc
      *
-     * @param string $cartId Live cart ID (the checkout-session quote).
-     *
-     * @return string Identification form HTML
-     *
-     * @throws WebapiException If the customer is not eligible for Express Checkout (HTTP 422).
+     * @throws WebapiException Not eligible (HTTP 422), throttled (HTTP 429) or SeQura could not
+     *                         answer (HTTP 500).
      * @throws NoSuchEntityException If the cart does not exist or is inactive.
      * @throws LocalizedException If the order cannot be solicited.
      */
-    public function solicit(string $cartId): string
+    public function solicit(string $cartId): array
     {
         $this->solicitService->assertPaymentMethodActive();
 
@@ -92,7 +89,7 @@ class SolicitService implements SolicitInterface
 
         $cloneId = $this->temporaryCartBuilder->buildFromQuote($source);
         try {
-            $form = $this->solicitService->solicit((string)$cloneId);
+            $answer = $this->solicitService->solicit((string)$cloneId);
 
             // Record which live cart to empty when this specific clone completes. Keyed by the
             // clone id so the comeback for a different order (PDP express / regular checkout) does
@@ -102,7 +99,7 @@ class SolicitService implements SolicitInterface
             // @phpstan-ignore-next-line magic method forwarded to Storage via SessionManager::__call
             $this->checkoutSession->setData(self::SESSION_KEY_SOURCE, (int)$cartId);
 
-            return $form;
+            return $answer;
         } finally {
             // Keep the clone out of active-cart resolution between solicits; it is reactivated at
             // order placement (OrderCreation::createOrder).

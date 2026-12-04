@@ -151,14 +151,6 @@
     <preference for="Sequra\Core\Api\ExpressCheckout\ProductSolicitInterface"
                 type="Sequra\Core\Model\Api\ExpressCheckout\ProductSolicitService"/>
 
-    <!-- The cart-update endpoint re-solicits the quote the last solicit ran against, so it needs
-         the same customer-cart flavour of the solicit service the two solicit endpoints share. -->
-    <type name="Sequra\Core\Controller\ExpressCheckout\CartUpdate">
-        <arguments>
-            <argument name="solicitService" xsi:type="object">SequraExpressCustomerSolicitService</argument>
-        </arguments>
-    </type>
-
 
     <!-- <type name="Magento\PageBuilder\Model\WidgetInitializerConfig">
         <arguments>
@@ -217,9 +209,27 @@
         </arguments>
     </type>
 
-    <!-- Express Checkout solicit throttle: key the address bucket on the connection's own peer
-         address. Magento's stock RemoteAddress (see app/etc/di.xml) prefers X-Forwarded-For while
-         leaving the trusted-proxy list unset, which makes the address it reports the first,
+    <!-- Express Checkout flow tokens and throttle key live on the storefront session. -->
+    <type name="Sequra\Core\Services\BusinessLogic\ExpressCheckout\FlowTokenStorage">
+        <arguments>
+            <argument name="customerSession" xsi:type="object">Magento\Customer\Model\Session\Proxy</argument>
+        </arguments>
+    </type>
+    <type name="Sequra\Core\Services\BusinessLogic\ExpressCheckout\SessionIdProvider">
+        <arguments>
+            <argument name="customerSession" xsi:type="object">Magento\Customer\Model\Session\Proxy</argument>
+        </arguments>
+    </type>
+    <type name="Sequra\Core\Services\Bootstrap">
+        <arguments>
+            <argument name="expressCheckoutCartProvider" xsi:type="object">Sequra\Core\Services\BusinessLogic\ExpressCheckout\CartProvider\Proxy</argument>
+            <argument name="expressCheckoutCartUpdater" xsi:type="object">Sequra\Core\Services\BusinessLogic\ExpressCheckout\CartUpdater\Proxy</argument>
+        </arguments>
+    </type>
+
+    <!-- Express Checkout throttle (integration-core's rate limiter): key the address bucket on the
+         connection's own peer address. Magento's stock RemoteAddress (see app/etc/di.xml) prefers
+         X-Forwarded-For while leaving the trusted-proxy list unset, which makes the address it reports the first,
          client-supplied entry of that chain — free to change per request and so useless as a
          throttle key. This instance reads REMOTE_ADDR and nothing else, which the caller cannot
          forge. Overriding the inherited item's value is what removes X-Forwarded-For from the
@@ -232,7 +242,7 @@
             </argument>
         </arguments>
     </virtualType>
-    <type name="Sequra\Core\Model\ExpressCheckout\SolicitRateLimiter">
+    <type name="Sequra\Core\Services\BusinessLogic\ExpressCheckout\PeerAddressProvider">
         <arguments>
             <argument name="remoteAddress" xsi:type="object">SequraExpressSolicitPeerAddress</argument>
         </arguments>

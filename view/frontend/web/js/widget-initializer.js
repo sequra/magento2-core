@@ -28,9 +28,6 @@ define([
             ...window.SequraWidgetFacade,
             ...config
         };
-        // The CDN library captures config.expressCheckout by reference at init and reads the
-        // handlers at invoke time, so the object must exist before the script loads for
-        // callbacks attached later (e.g. by product-express.js) to be seen.
         window.SequraWidgetFacade.expressCheckout = window.SequraWidgetFacade.expressCheckout || {};
         (function (i, s, o, g, r, a, m) {
             i['SequraConfiguration'] = g;

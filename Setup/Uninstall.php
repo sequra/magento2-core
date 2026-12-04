@@ -49,6 +49,7 @@ class Uninstall implements UninstallInterface
         $databaseHandler->dropEntityTable(DatabaseHandler::SEQURA_ENTITY_TABLE);
         $databaseHandler->dropEntityTable(DatabaseHandler::SEQURA_QUEUE_TABLE);
         $databaseHandler->dropEntityTable(DatabaseHandler::SEQURA_ORDER_TABLE);
+        $databaseHandler->dropEntityTable(DatabaseHandler::SEQURA_JOB_TABLE);
 
         $this->deleteBannerMedia();
 

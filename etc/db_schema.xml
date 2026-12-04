@@ -79,4 +79,26 @@
             <column name="index_3"/>
         </index>
     </table>
+    <table name="sequra_job" resource="default" engine="innodb" comment="sequra_job">
+        <column xsi:type="int" name="id" padding="10" unsigned="true" nullable="false" identity="true" comment="Id"/>
+        <column xsi:type="varchar" name="queue_name" nullable="false" length="255" comment="Queue Name"/>
+        <column xsi:type="smallint" name="priority" padding="5" unsigned="true" nullable="false" comment="Priority"/>
+        <column xsi:type="longtext" name="payload" nullable="false" comment="Payload"/>
+        <column xsi:type="varchar" name="status" nullable="false" length="16" comment="Status"/>
+        <column xsi:type="smallint" name="attempts" padding="5" unsigned="true" nullable="false" default="0" comment="Attempts"/>
+        <column xsi:type="datetime" name="available_at" nullable="false" comment="Available At"/>
+        <column xsi:type="datetime" name="claimed_at" nullable="true" comment="Claimed At"/>
+        <column xsi:type="text" name="last_error" nullable="true" comment="Last Error"/>
+        <column xsi:type="datetime" name="created_at" nullable="false" comment="Created At"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="id"/>
+        </constraint>
+        <index referenceId="SEQURA_JOB_STATUS_AVAILABLE_AT" indexType="btree">
+            <column name="status"/>
+            <column name="available_at"/>
+        </index>
+        <index referenceId="SEQURA_JOB_QUEUE_NAME" indexType="btree">
+            <column name="queue_name"/>
+        </index>
+    </table>
 </schema>

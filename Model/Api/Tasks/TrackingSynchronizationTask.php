@@ -2,36 +2,46 @@
 
 namespace Sequra\Core\Model\Api\Tasks;
 
-use SeQura\Core\Infrastructure\Serializer\Interfaces\Serializable;
-use SeQura\Core\Infrastructure\Serializer\Serializer;
+use Generator;
+use SeQura\Core\BusinessLogic\Domain\Integration\TaskExecution\BusinessTaskInterface;
+use SeQura\Core\BusinessLogic\TransactionLog\Models\TransactionData;
+use SeQura\Core\BusinessLogic\TransactionLog\Tasks\TransactionalTask;
 use SeQura\Core\Infrastructure\ServiceRegister;
-use SeQura\Core\Infrastructure\TaskExecution\Task;
+use Sequra\Core\Model\Api\Exception\OrderUpdateFailedException;
 use Sequra\Core\Model\Api\TrackingSynchronizer;
 
 /**
- * Sends the current tracking list of an order to seQura from the task queue.
- *
- * The list is read when the task runs, and the tasks of one order run one after another, so the list seQura gets
- * last is the one the order has last.
+ * Order job that sends the current tracking list of an order to seQura, recorded in the transaction log.
  */
-class TrackingSynchronizationTask extends Task
+class TrackingSynchronizationTask extends TransactionalTask
 {
+    /**
+     * Event code of the order's transaction log row.
+     */
+    public const EVENT_CODE = 'shipment_tracking';
+
     /**
      * @var int
      */
     private $orderId;
 
     /**
-     * @param int $orderId
+     * @var TransactionData
      */
-    public function __construct(int $orderId)
+    private $transactionData;
+
+    /**
+     * @param int $orderId
+     * @param TransactionData $transactionData
+     */
+    public function __construct(int $orderId, TransactionData $transactionData)
     {
-        parent::__construct();
         $this->orderId = $orderId;
+        $this->transactionData = $transactionData;
     }
 
     /**
-     * Returns the order whose tracking list the task sends.
+     * Returns the order whose tracking list the job sends.
      *
      * @return int
      */
@@ -43,88 +53,64 @@ class TrackingSynchronizationTask extends Task
     /**
      * @inheritDoc
      */
-    public function execute(): void
+    public function getTransactionData(): TransactionData
+    {
+        return $this->transactionData;
+    }
+
+    /**
+     * Sends the order's tracking list, raising an update seQura refuses so the job fails.
+     *
+     * @return Generator<int, int|null, mixed, void>
+     *
+     * @throws OrderUpdateFailedException|\Exception When seQura or integration-core did not accept the update.
+     */
+    public function execute(): Generator
     {
         /** @var TrackingSynchronizer $synchronizer */
         $synchronizer = ServiceRegister::getService(TrackingSynchronizer::class);
         $synchronizer->synchronize($this->orderId);
-        $this->reportProgress(100);
-    }
 
-    /**
-     * Restores the task from the array toArray() returned.
-     *
-     * @param mixed[] $array
-     *
-     * @return self
-     */
-    // phpcs:ignore Magento2.Functions.StaticFunction.StaticFunction -- integration-core restores tasks statically.
-    public static function fromArray(array $array): Serializable
-    {
-        $task = new self(0);
-        $task->__unserialize($array);
-
-        return $task;
+        yield 100;
     }
 
     /**
      * @inheritDoc
      *
-     * @return array<string, int>
+     * @return array<string, mixed>
      */
     public function toArray(): array
     {
-        return ['orderId' => $this->orderId];
+        return [
+            'orderId' => $this->orderId,
+            'transactionData' => $this->transactionData->toArray(),
+            'transactionLogId' => $this->transactionLogId,
+        ];
     }
 
     /**
-     * @inheritDoc
-     *
-     * @return array<string, int>
-     */
-    public function __serialize(): array
-    {
-        return $this->toArray();
-    }
-
-    /**
-     * @inheritDoc
+     * Restores the job from the array toArray() returned.
      *
      * @param mixed[] $data
-     */
-    public function __unserialize($data): void
-    {
-        $this->orderId = $this->toOrderId($data['orderId'] ?? 0);
-    }
-
-    /**
-     * @inheritDoc
-     */
-    public function serialize(): string
-    {
-        return Serializer::serialize([$this->orderId]);
-    }
-
-    /**
-     * @inheritDoc
      *
-     * @param string $data
+     * @return BusinessTaskInterface
      */
-    public function unserialize($data): void
+    // phpcs:ignore Magento2.Functions.StaticFunction.StaticFunction -- integration-core restores tasks statically.
+    public static function fromArray(array $data): BusinessTaskInterface
     {
-        $values = Serializer::unserialize($data);
-        $this->orderId = $this->toOrderId(is_array($values) ? ($values[0] ?? 0) : 0);
-    }
+        $orderId = $data['orderId'] ?? 0;
+        $transactionData = $data['transactionData'] ?? [];
+        $transactionLogId = $data['transactionLogId'] ?? null;
 
-    /**
-     * Reads a stored order ID.
-     *
-     * @param mixed $value
-     *
-     * @return int
-     */
-    private function toOrderId($value): int
-    {
-        return is_numeric($value) ? (int)$value : 0;
+        $task = new self(
+            is_numeric($orderId) ? (int)$orderId : 0,
+            TransactionData::fromArray(is_array($transactionData) ? $transactionData : [])
+        );
+
+        if (is_numeric($transactionLogId)) {
+            $task->setTransactionLogId((int)$transactionLogId);
+        }
+
+        return $task;
     }
 }

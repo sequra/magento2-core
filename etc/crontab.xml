@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Cron:etc/crontab.xsd">
+    <group id="sequra">
+        <job name="sequra_legacy_queue_drain" instance="Sequra\Core\Cron\DrainLegacyQueue" method="execute">
+            <schedule>* * * * *</schedule>
+        </job>
+        <job name="sequra_recurring_work" instance="Sequra\Core\Cron\RecurringWork" method="execute">
+            <schedule>* * * * *</schedule>
+        </job>
+        <job name="sequra_run_jobs" instance="Sequra\Core\Cron\RunJobs" method="execute">
+            <schedule>* * * * *</schedule>
+        </job>
+    </group>
+</config>

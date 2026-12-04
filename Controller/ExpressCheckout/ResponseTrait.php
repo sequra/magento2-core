@@ -3,18 +3,15 @@
 namespace Sequra\Core\Controller\ExpressCheckout;
 
 use Exception;
+use JsonException;
 use Magento\Framework\Controller\AbstractResult;
+use Magento\Framework\Controller\Result\Raw;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Framework\Webapi\Exception as WebapiException;
 use SeQura\Core\Infrastructure\Logger\Logger;
 
 /**
  * Trait ResponseTrait
- *
- * The response boilerplate every Express Checkout storefront controller repeats: the no-store
- * headers and the failure-to-status mapping. Kept as a trait rather than a base class because the
- * controllers differ in the part that matters — Raw HTML for the solicit endpoints, JSON for the
- * others — so there is no shared execute() to inherit.
  */
 trait ResponseTrait
 {
@@ -32,6 +29,23 @@ trait ResponseTrait
     {
         $result->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private', true)
             ->setHeader('Pragma', 'no-cache', true);
+    }
+
+    /**
+     * Answers with the body encoded as JSON.
+     *
+     * @param Raw $result
+     * @param mixed[] $body
+     *
+     * @return Raw
+     *
+     * @throws JsonException
+     */
+    private function jsonAnswer(Raw $result, array $body): Raw
+    {
+        $contents = json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+
+        return $result->setHeader('Content-Type', 'application/json', true)->setContents($contents);
     }
 
     /**

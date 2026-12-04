@@ -9,15 +9,10 @@ use Magento\Framework\Controller\Result\Raw;
 use Magento\Framework\Controller\Result\RawFactory;
 use Magento\Framework\Webapi\Exception as WebapiException;
 use Sequra\Core\Api\ExpressCheckout\SolicitInterface;
-use Sequra\Core\Model\ExpressCheckout\SolicitRateLimiter;
+use Sequra\Core\Model\ExpressCheckout\RateLimitGuard;
 
 /**
  * Class CartSolicit
- *
- * Cart/mini-cart Express Checkout solicit endpoint for the SeQura button rendered by the shared
- * CDN library. The library calls the element's data-url with a plain GET and expects the
- * identification-form HTML back as a raw text/html body, so this controller solicits the
- * shopper's current session cart and echoes the form HTML.
  *
  * No login is required: express runs on whatever the session cart already holds, and the
  * express screen collects the address and email the merchant could not supply.
@@ -39,9 +34,9 @@ class CartSolicit implements HttpGetActionInterface
      */
     private SolicitInterface $solicitService;
     /**
-     * @var SolicitRateLimiter
+     * @var RateLimitGuard
      */
-    private SolicitRateLimiter $rateLimiter;
+    private RateLimitGuard $rateLimitGuard;
 
     /**
      * CartSolicit constructor.
@@ -49,25 +44,22 @@ class CartSolicit implements HttpGetActionInterface
      * @param RawFactory $resultRawFactory
      * @param CheckoutSession $checkoutSession
      * @param SolicitInterface $solicitService
-     * @param SolicitRateLimiter $rateLimiter
+     * @param RateLimitGuard $rateLimitGuard
      */
     public function __construct(
         RawFactory $resultRawFactory,
         CheckoutSession $checkoutSession,
         SolicitInterface $solicitService,
-        SolicitRateLimiter $rateLimiter
+        RateLimitGuard $rateLimitGuard
     ) {
         $this->resultRawFactory = $resultRawFactory;
         $this->checkoutSession = $checkoutSession;
         $this->solicitService = $solicitService;
-        $this->rateLimiter = $rateLimiter;
+        $this->rateLimitGuard = $rateLimitGuard;
     }
 
     /**
      * Solicits the Express Checkout order for the current session cart.
-     *
-     * Returns the identification-form HTML as a raw text/html response. Solicit creates
-     * per-shopper state and the response is per-session, so it must never be page-cached.
      *
      * @return Raw
      */
@@ -77,15 +69,7 @@ class CartSolicit implements HttpGetActionInterface
         $this->noStore($result);
 
         try {
-            // Throttle: each solicit creates a SeQura order, so bound flooding. The session
-            // identifies the shopper — the customer id is empty for a guest, and a cart id would
-            // let a shopper reset their own throttle by rebuilding the cart. Never empty: reading
-            // it starts the session if it has not started already. It is not the whole key though:
-            // no login is required, so the limiter also counts the caller's address, which a
-            // cookie-less caller cannot renew the way it renews a session.
-            if ($this->rateLimiter->isExceeded((string)$this->checkoutSession->getSessionId())) {
-                return $result->setHttpResponseCode(429)->setContents('');
-            }
+            $this->rateLimitGuard->assertNotThrottled();
 
             $rawQuoteId = $this->checkoutSession->getQuote()->getId();
             $quoteId = is_scalar($rawQuoteId) ? (string)$rawQuoteId : '';
@@ -93,9 +77,7 @@ class CartSolicit implements HttpGetActionInterface
                 return $result->setHttpResponseCode(WebapiException::HTTP_BAD_REQUEST)->setContents('');
             }
 
-            return $result
-                ->setHeader('Content-Type', 'text/html; charset=UTF-8', true)
-                ->setContents($this->solicitService->solicit($quoteId));
+            return $this->jsonAnswer($result, $this->solicitService->solicit($quoteId));
         } catch (Exception $e) {
             return $result
                 ->setHttpResponseCode($this->failureCode($e, 'Express Checkout cart solicit'))

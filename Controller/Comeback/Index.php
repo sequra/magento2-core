@@ -6,11 +6,16 @@ use Magento\Checkout\Controller\Onepage;
 use Magento\Customer\Api\AccountManagementInterface;
 use Magento\Customer\Api\CustomerRepositoryInterface;
 use Magento\Framework\App\CsrfAwareActionInterface;
+use Magento\Framework\Controller\ResultInterface;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Framework\Stdlib\CookieManagerInterface;
 use Magento\Framework\Stdlib\Cookie\CookieMetadataFactory;
+use Magento\Quote\Api\Data\CartInterface;
+use Magento\Quote\Model\Quote;
 use Sequra\Core\Controller\CsrfExemptTrait;
 use Sequra\Core\Model\Api\ExpressCheckout\SolicitService;
+use Sequra\Core\Model\Comeback\ReturnToken;
+use Sequra\Core\Model\ExpressCheckout\TemporaryCartBuilder;
 use Sequra\Core\Services\BusinessLogic\Utility\SeQuraTranslationProvider;
 
 /**
@@ -41,6 +46,10 @@ class Index extends Onepage implements CsrfAwareActionInterface
      * @var SeQuraTranslationProvider
      */
     private $translationProvider;
+    /**
+     * @var ReturnToken
+     */
+    private ReturnToken $returnToken;
 
     /**
      * Constructor for Index controller
@@ -64,6 +73,7 @@ class Index extends Onepage implements CsrfAwareActionInterface
      * @param CookieManagerInterface $cookieManager
      * @param CookieMetadataFactory $cookieMetadataFactory
      * @param SeQuraTranslationProvider $translationProvider
+     * @param ReturnToken $returnToken
      */
     public function __construct(
         \Magento\Framework\App\Action\Context $context,
@@ -84,7 +94,8 @@ class Index extends Onepage implements CsrfAwareActionInterface
         \Magento\Sales\Model\OrderFactory $orderFactory,
         CookieManagerInterface $cookieManager,
         CookieMetadataFactory $cookieMetadataFactory,
-        SeQuraTranslationProvider $translationProvider
+        SeQuraTranslationProvider $translationProvider,
+        ReturnToken $returnToken
     ) {
         parent::__construct(
             $context,
@@ -107,6 +118,7 @@ class Index extends Onepage implements CsrfAwareActionInterface
         $this->cookieManager = $cookieManager;
         $this->cookieMetadataFactory = $cookieMetadataFactory;
         $this->translationProvider = $translationProvider;
+        $this->returnToken = $returnToken;
     }
 
     /**
@@ -116,17 +128,33 @@ class Index extends Onepage implements CsrfAwareActionInterface
      */
     public function execute()
     {
-        /**
-         * @var int $cartId
-         */
-        $cartId = $this->getRequest()->getParam('cartId');
-        $quote = $this->quoteRepository->get($cartId);
-        $order = $this->orderFactory->create()->loadByIncrementId((string) $quote->getReservedOrderId());
+        $cartId = $this->validCartId();
+        if ($cartId === null) {
+            return $this->rejected();
+        }
+
+        $token = $this->getRequest()->getParam(ReturnToken::PARAM_TOKEN);
+        if ($token !== null) {
+            if (!is_string($token) || !$this->returnToken->matches($cartId, $token)) {
+                return $this->rejected();
+            }
+        } elseif (!$this->isOwnedBySession($cartId)) {
+            return $this->rejected();
+        }
+
+        $quote = $this->loadQuote((int) $cartId);
+        if ($quote === null) {
+            return $this->rejected();
+        }
+
+        $reservedOrderId = $quote->getReservedOrderId();
+        if (!is_string($reservedOrderId) || $reservedOrderId === '') {
+            return $this->rejected();
+        }
+
+        $order = $this->orderFactory->create()->loadByIncrementId($reservedOrderId);
         if (!$order->getId()) {
-            $this->manager->addWarningMessage(
-                $this->translationProvider->translate('sequra.error.somethingWentWrong')
-            );
-            $this->resultRedirectFactory->create()->setPath('checkout/cart');
+            return $this->rejected();
         }
 
         $session = $this->getOnepage()->getCheckout();
@@ -156,7 +184,7 @@ class Index extends Onepage implements CsrfAwareActionInterface
         $session->setLastQuoteId($quote->getId())
             ->setLastSuccessQuoteId($quote->getId())
             ->setLastOrderId($order->getId())
-            ->setLastRealOrderId($quote->getReservedOrderId());
+            ->setLastRealOrderId($reservedOrderId);
         // Reset minicart.
         $metadata = $this->cookieMetadataFactory
             ->createPublicCookieMetadata()
@@ -172,6 +200,103 @@ class Index extends Onepage implements CsrfAwareActionInterface
         }
 
         return $this->resultRedirectFactory->create()->setPath('checkout/onepage/success');
+    }
+
+    /**
+     * Returns the cart id request parameter when it is a positive integer.
+     *
+     * @return string|null
+     */
+    private function validCartId(): ?string
+    {
+        $cartId = $this->getRequest()->getParam(ReturnToken::PARAM_CART_ID);
+        if (!is_string($cartId) || !ctype_digit($cartId) || (int) $cartId <= 0) {
+            return null;
+        }
+
+        return $cartId;
+    }
+
+    /**
+     * Tells whether the cart belongs to the current session or customer.
+     *
+     * @param string $cartId
+     *
+     * @return bool
+     */
+    private function isOwnedBySession(string $cartId): bool
+    {
+        $checkoutSession = $this->getOnepage()->getCheckout();
+        if ($this->sessionHoldsCartId($checkoutSession->getData(SolicitService::SESSION_KEY_CLONE), $cartId)
+            || $this->sessionHoldsCartId(
+                $this->_customerSession->getData(TemporaryCartBuilder::DRAFT_KEY_PRODUCT),
+                $cartId
+            )
+            || $this->sessionHoldsCartId(
+                $this->_customerSession->getData(TemporaryCartBuilder::DRAFT_KEY_CART),
+                $cartId
+            )
+        ) {
+            return true;
+        }
+
+        $customerId = $this->_customerSession->getCustomerId();
+        if (!$this->_customerSession->isLoggedIn() || !is_scalar($customerId) || (int) $customerId <= 0) {
+            return false;
+        }
+
+        $quote = $this->loadQuote((int) $cartId);
+        if (!$quote instanceof Quote) {
+            return false;
+        }
+
+        $quoteCustomerId = $quote->getData('customer_id');
+
+        return is_scalar($quoteCustomerId) && (int) $quoteCustomerId > 0
+            && (int) $quoteCustomerId === (int) $customerId;
+    }
+
+    /**
+     * Tells whether a stored session value points at the cart.
+     *
+     * @param mixed $storedId
+     * @param string $cartId
+     *
+     * @return bool
+     */
+    private function sessionHoldsCartId($storedId, string $cartId): bool
+    {
+        return is_scalar($storedId) && (int) $storedId === (int) $cartId;
+    }
+
+    /**
+     * Loads a quote, or null when it does not exist.
+     *
+     * @param int $cartId
+     *
+     * @return CartInterface|null
+     */
+    private function loadQuote(int $cartId): ?CartInterface
+    {
+        try {
+            return $this->quoteRepository->get($cartId);
+        } catch (NoSuchEntityException $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Redirects with a warning when the return cannot be trusted.
+     *
+     * @return ResultInterface
+     */
+    private function rejected(): ResultInterface
+    {
+        $this->manager->addWarningMessage(
+            $this->translationProvider->translate('sequra.error.somethingWentWrong')
+        );
+
+        return $this->resultRedirectFactory->create()->setPath('checkout/cart');
     }
 
     /**

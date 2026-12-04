@@ -120,7 +120,7 @@ abstract class AbstractExpressCheckoutBlock extends Template
     }
 
     /**
-     * The storefront solicit URL the CDN-library button fetches (GET, raw HTML response).
+     * Returns the storefront URL the Express Checkout button fetches.
      *
      * @return string
      */

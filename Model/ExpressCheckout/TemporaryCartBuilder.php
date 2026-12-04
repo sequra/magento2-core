@@ -45,14 +45,14 @@ class TemporaryCartBuilder
     /**
      * Customer-session key holding the reusable draft id for the product-page flow.
      */
-    private const DRAFT_KEY_PRODUCT = 'sequra_express_quote_id_product';
+    public const DRAFT_KEY_PRODUCT ='sequra_express_quote_id_product';
 
     /**
      * Customer-session key holding the reusable draft id for the cart / mini-cart flow. Kept
      * separate from the product key so a solicit from one surface never wipes and refills the
      * draft an outstanding SeQura form from the other surface still references.
      */
-    private const DRAFT_KEY_CART = 'sequra_express_quote_id_cart';
+    public const DRAFT_KEY_CART ='sequra_express_quote_id_cart';
 
     /**
      * @var CustomerSession

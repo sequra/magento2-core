@@ -66,5 +66,26 @@
     "constraint": {
       "PRIMARY": true
     }
+  },
+  "sequra_job": {
+    "column": {
+      "id": true,
+      "queue_name": true,
+      "priority": true,
+      "payload": true,
+      "status": true,
+      "attempts": true,
+      "available_at": true,
+      "claimed_at": true,
+      "last_error": true,
+      "created_at": true
+    },
+    "index": {
+      "SEQURA_JOB_STATUS_AVAILABLE_AT": true,
+      "SEQURA_JOB_QUEUE_NAME": true
+    },
+    "constraint": {
+      "PRIMARY": true
+    }
   }
 }

@@ -66,7 +66,12 @@ class Configure extends Command
      * Values of input arguments or options
      */
     public const INPUT_DEPLOYMENT_ID =  'deployment_id';
-    
+
+    /**
+     * @var string
+     */
+    public const DEFAULT_DEPLOYMENT_ID = 'sequra';
+
     /**
      * @var ConnectionService
      */
@@ -141,7 +146,7 @@ class Configure extends Command
                 self::INPUT_DEPLOYMENT_ID,
                 null,
                 InputOption::VALUE_OPTIONAL,
-                'Deployment id'
+                'Deployment id, ' . self::DEFAULT_DEPLOYMENT_ID . ' when omitted'
             );
 
         parent::configure();
@@ -227,7 +232,7 @@ class Configure extends Command
         /**
          * @var string $deploymentId
          */
-        $deploymentId = $input->getOption(self::INPUT_DEPLOYMENT_ID);
+        $deploymentId = $input->getOption(self::INPUT_DEPLOYMENT_ID) ?: self::DEFAULT_DEPLOYMENT_ID;
 
         $this->saveConnectionData($endpoint, $username, $password, $deploymentId);
 

@@ -117,7 +117,8 @@ class BaseSequraPaymentMethodsService
             throw new LocalizedException($this->translationProvider->translate('sequra.error.serverError'));
         }
 
-        if ($response->getSolicitedOrder() === null) {
+        $solicitedOrder = $response->getSolicitedOrder();
+        if ($solicitedOrder === null) {
             throw new LocalizedException($this->translationProvider->translate('sequra.error.notAvailable'));
         }
 
@@ -131,9 +132,8 @@ class BaseSequraPaymentMethodsService
         $campaign = !empty($payload['product_data']['sequra_campaign']) ?
             $payload['product_data']['sequra_campaign'] : null;
 
-        $quoteId = $quote->getId();
-        $formResponse = $solicitationController->getIdentificationForm(
-            is_scalar($quoteId) ? (string)$quoteId : '',
+        $formResponse = $solicitationController->getIdentificationFormByOrderReference(
+            $solicitedOrder->getReference(),
             $product,
             $campaign
         );

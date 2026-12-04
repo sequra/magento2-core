@@ -10,11 +10,11 @@ use Magento\Directory\Model\RegionFactory;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Framework\Locale\ResolverInterface;
-use Magento\Framework\Webapi\Exception as WebapiException;
 use Magento\Quote\Api\CartRepositoryInterface;
 use Magento\Quote\Model\Quote;
 use Magento\Quote\Model\Quote\Address;
 use Magento\Quote\Model\Quote\Address\Rate;
+use SeQura\Core\BusinessLogic\Domain\ExpressCheckout\Exceptions\InvalidShippingMethodReferenceException;
 use SeQura\Core\Infrastructure\Logger\Logger;
 use Sequra\Core\Model\Ui\ConfigProvider;
 
@@ -26,8 +26,8 @@ use Sequra\Core\Model\Ui\ConfigProvider;
  *
  * A shopper with no address is not a blocker, and neither is a guest with no account at all: the
  * express screen exists to collect what the merchant could not send, so the solicit goes out with
- * the addresses missing (the create-order request declares `addresses_may_be_missing`, see
- * MerchantDataProvider::getOptions) and rates are collected on the round trip, once applyChange()
+ * the addresses missing (integration-core declares `addresses_may_be_missing` on the express
+ * create-order request) and rates are collected on the round trip, once applyChange()
  * writes the address the shopper typed.
  * Only the country cannot be left blank — it is what picks the SeQura merchant — so
  * {@see resolveCountry} names one for a quote that has no address yet, ending at the store view's
@@ -274,7 +274,7 @@ class QuoteShippingResolver
         // No rates were collected, so any method still on the address is one TemporaryCartBuilder
         // copied off the live cart — chosen for a destination this quote does not have. Left there
         // it is read as a settled delivery: the create-order request sends it, and
-        // CartSummaryFormDecorator::buildShippingCostWithTax() answers 0 instead of null, which the
+        // the Express Checkout CartProvider reports a shipping cost of 0 instead of null, which the
         // checkout form shows as free shipping rather than "not known yet". A method is earned by
         // being picked out of rates collected for a real address, which is what applyChange() does.
         $quote->getShippingAddress()->setShippingMethod('');
@@ -378,8 +378,8 @@ class QuoteShippingResolver
      *
      * @return bool True when applied; false when the resulting address has no usable rate.
      *
-     * @throws WebapiException HTTP 400 when the requested carrier is not one of the rates the
-     *                         quote actually offers.
+     * @throws InvalidShippingMethodReferenceException When the requested carrier is not one of the
+     *                                                 rates the quote actually offers.
      * @throws LocalizedException If the quote cannot be saved.
      */
     public function applyChange(Quote $quote, array $change): bool
@@ -441,11 +441,7 @@ class QuoteShippingResolver
                 // A reference the quote does not offer: stale after an address change, or forged.
                 // Never written to the quote as-is — the shopper's carrier choice is only ever one
                 // of the collected rates.
-                throw new WebapiException(
-                    __('Invalid Express Checkout request.'),
-                    0,
-                    WebapiException::HTTP_BAD_REQUEST
-                );
+                throw new InvalidShippingMethodReferenceException();
             }
         } else {
             $rate = $this->selectRate($rates, $preselectedMethod);
@@ -580,9 +576,9 @@ class QuoteShippingResolver
      * case no region is written rather than a guessed one.
      *
      * The shopper's own pick wins: `$regionId` is a `directory_country_region.region_id` the host
-     * offered them for this very country, already checked against it at the endpoint
-     * ({@see \Sequra\Core\Controller\ExpressCheckout\CartUpdate::parseAddress}), and it is
-     * re-checked here so this method cannot write a foreign region however it is called. Only when
+     * offered them for this very country, already checked for shape by integration-core's
+     * CartChange, and it is checked against the country here so this method cannot write a foreign
+     * region however it is called. Only when
      * no pick arrived — the solicit that runs before the shopper has seen the address sheet — does
      * the ES postcode map get a say.
      *

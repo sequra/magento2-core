@@ -7,7 +7,7 @@
              module="Sequra_Core"
              parent="Magento_Sales::sales_operation"
              sortOrder="70"
-             resource="Magento_Sales::sales_operation"
+             resource="Sequra_Core::sequra"
              action="sequra/configuration/index"
         />
     </menu>

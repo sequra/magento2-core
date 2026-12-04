@@ -7,11 +7,11 @@ use Magento\Backend\App\Action\Context;
 use Magento\Framework\Controller\ResultInterface;
 use Magento\Framework\View\Result\Page;
 use Magento\Framework\View\Result\PageFactory;
-use SeQura\Core\Infrastructure\ServiceRegister;
-use SeQura\Core\Infrastructure\TaskExecution\Interfaces\TaskRunnerWakeup;
 
 class Index extends Action
 {
+    public const ADMIN_RESOURCE = 'Sequra_Core::sequra';
+
     /**
      * @var PageFactory
      */
@@ -37,19 +37,8 @@ class Index extends Action
     public function execute()
     {
         $resultPage = $this->resultPageFactory->create();
-        $this->getTaskRunnerWakeupService()->wakeup();
         $resultPage->getConfig()->getTitle()->prepend('Configuration');
 
         return $resultPage;
-    }
-
-    /**
-     * Get TaskRunnerWakeup service.
-     *
-     * @return TaskRunnerWakeup
-     */
-    private function getTaskRunnerWakeupService(): TaskRunnerWakeup
-    {
-        return ServiceRegister::getService(TaskRunnerWakeup::class);
     }
 }
